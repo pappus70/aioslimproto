@@ -245,6 +245,25 @@ class ButtonCode(IntEnum):
     FORWARD = 131101
     VOLUME_DOWN = 131081
     POWER_RELEASE = 131082
+    VOLUME_UP = 65561
+    SNOOZE = 131113
+    KNOB_LEFT = 65626
+    KNOB_RIGHT = 65627
+
+
+# Codes of the Boom's front panel that differ from the ButtonCode of the same key.
+# It sends 0x0001xxxx when a key is pressed and 0x0002xxxx when it is released:
+# volume acts on the press, the others on the release like most of ButtonCode.
+BOOM_BUTTON_CODES: dict[int, ButtonCode] = {
+    0x1001A: ButtonCode.VOLUME_DOWN,
+    0x20011: ButtonCode.FORWARD,
+    0x20023: ButtonCode.PRESET_1,
+    0x20024: ButtonCode.PRESET_2,
+    0x20025: ButtonCode.PRESET_3,
+    0x20026: ButtonCode.PRESET_4,
+    0x20027: ButtonCode.PRESET_5,
+    0x20028: ButtonCode.PRESET_6,
+}
 
 
 PCM_SAMPLE_SIZE = {

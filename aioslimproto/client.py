@@ -43,6 +43,7 @@ from .const import (
 from .display import SlimProtoDisplay
 from .errors import UnsupportedContentType
 from .models import (
+    BOOM_BUTTON_CODES,
     CODEC_MAPPING,
     DEVICE_TYPE,
     DEVICE_TYPE_CODECS,
@@ -1155,10 +1156,14 @@ class SlimClient:
         """Handle 'butn' command from client."""
         timestamp, button = struct.unpack("!LL", data)
         self.logger.debug(
-            "butn received - timestamp: %s - button: %s",
+            "butn received - timestamp: %s - button: %s (%#x)",
             timestamp,
             button,
+            button,
         )
+        is_boom = self._device_type == "boom"
+        if is_boom:
+            button = BOOM_BUTTON_CODES.get(button, button)
         # handle common buttons
         if button == ButtonCode.POWER:
             asyncio.create_task(self.toggle_power())
@@ -1169,6 +1174,16 @@ class SlimClient:
             return
         if button == ButtonCode.VOLUME_DOWN:
             asyncio.create_task(self.volume_down())
+            return
+        if is_boom and button == ButtonCode.VOLUME_UP:
+            asyncio.create_task(self.volume_up())
+            return
+        if is_boom and button in (ButtonCode.KNOB_LEFT, ButtonCode.KNOB_RIGHT):
+            # one code per tick; like LMS, the knob does nothing while powered off
+            if self._powered and button == ButtonCode.KNOB_RIGHT:
+                asyncio.create_task(self.volume_up())
+            elif self._powered:
+                asyncio.create_task(self.volume_down())
             return
         # forward all other
         self.callback(
@@ -1185,7 +1200,7 @@ class SlimClient:
         """Handle 'knob' command from client."""
         timestamp, position, sync = struct.unpack("!LLB", data)
         self.logger.debug(
-            "knob received - position: %s - button: %s - sync: %s",
+            "knob received - timestamp: %s - position: %s - sync: %s",
             timestamp,
             position,
             sync,

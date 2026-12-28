@@ -393,6 +393,114 @@ class TestTransportKeys:
         assert live_client.state == PlayerState.PAUSED
 
 
+class TestBoomButtons:
+    """The Boom's front panel sends codes of its own for some keys."""
+
+    @staticmethod
+    async def _press(client: SlimClient, device_type: str, code: int) -> None:
+        """Send a button code as a player of `device_type` and let its task run."""
+        client._device_type = device_type  # noqa: SLF001
+        client.send_frame = AsyncMock()
+        client.callback.reset_mock()
+        client._process_butn(struct.pack("!LL", 1000, code))  # noqa: SLF001
+        await asyncio.sleep(0)
+
+    @staticmethod
+    def _forwarded(client: SlimClient) -> list[int]:
+        """Return the button codes the host got."""
+        return [
+            args.args[2]["button"]
+            for args in client.callback.call_args_list
+            if args.args[1] == EventType.PLAYER_BTN_EVENT
+        ]
+
+    @pytest.mark.asyncio
+    @pytest.mark.parametrize(
+        ("code", "button"),
+        [
+            (0x20010, ButtonCode.REWIND),
+            (0x20011, ButtonCode.FORWARD),
+            (0x20023, ButtonCode.PRESET_1),
+            (0x20024, ButtonCode.PRESET_2),
+            (0x20025, ButtonCode.PRESET_3),
+            (0x20026, ButtonCode.PRESET_4),
+            (0x20027, ButtonCode.PRESET_5),
+            (0x20028, ButtonCode.PRESET_6),
+            (0x20029, ButtonCode.SNOOZE),
+        ],
+    )
+    async def test_key_reaches_the_host_as_its_button_code(
+        self, client: SlimClient, code: int, button: ButtonCode
+    ) -> None:
+        """A key the host acts on is forwarded as the ButtonCode of that key."""
+        await self._press(client, "boom", code)
+
+        assert self._forwarded(client) == [button]
+
+    @pytest.mark.asyncio
+    @pytest.mark.parametrize("code", [0x10011, 0x10023, 0x10028, 0x10029])
+    async def test_press_is_not_mistaken_for_the_key(
+        self, client: SlimClient, code: int
+    ) -> None:
+        """The press keeps its own code, so a key does not act twice."""
+        await self._press(client, "boom", code)
+
+        assert self._forwarded(client) == [code]
+        assert code not in list(ButtonCode)
+
+    @pytest.mark.asyncio
+    @pytest.mark.parametrize(("code", "volume"), [(0x10019, 51), (0x1001A, 49)])
+    async def test_volume_key_changes_the_volume_once(
+        self, client: SlimClient, code: int, volume: int
+    ) -> None:
+        """A volume key acts on the press and not again on the release."""
+        await self._press(client, "boom", code)
+        assert client.volume_level == volume
+        assert self._forwarded(client) == []
+
+        await self._press(client, "boom", code + 0x10000)
+        assert client.volume_level == volume
+
+    @pytest.mark.asyncio
+    @pytest.mark.parametrize(
+        ("powered", "code", "volume"),
+        [
+            (True, 0x1005A, 47),
+            (True, 0x1005B, 53),
+            (False, 0x1005A, 50),
+            (False, 0x1005B, 50),
+        ],
+    )
+    async def test_knob_changes_the_volume_of_a_powered_player(
+        self, client: SlimClient, *, powered: bool, code: int, volume: int
+    ) -> None:
+        """Each tick of the knob is one volume step, and none while powered off."""
+        client._powered = powered  # noqa: SLF001
+
+        for _ in range(3):
+            await self._press(client, "boom", code)
+            assert self._forwarded(client) == []
+
+        assert client.volume_level == volume
+
+    @pytest.mark.asyncio
+    @pytest.mark.parametrize(
+        "device_type", ["squeezebox2", "transporter", "controller"]
+    )
+    @pytest.mark.parametrize(
+        "code",
+        [0x10019, 0x1001A, 0x1005A, 0x1005B, 0x20011, 0x20023, 0x20026],
+    )
+    async def test_other_players_keep_their_codes(
+        self, client: SlimClient, device_type: str, code: int
+    ) -> None:
+        """The Boom's codes are not applied to other players."""
+        await self._press(client, device_type, code)
+
+        assert self._forwarded(client) == [code]
+        assert client.volume_level == 50
+
+
 class TestEnqueueNeverFlushes:
     """An enqueued track goes after the current one, whatever send_flush says."""
 
