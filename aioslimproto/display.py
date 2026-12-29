@@ -16,6 +16,7 @@ from typing import TYPE_CHECKING
 
 from PIL import Image, ImageDraw, ImageFont
 
+from .bitmap_font import get_bitmap_font
 from .models import VisualisationType
 from .visualisation import (
     NoVisualisation,
@@ -32,6 +33,19 @@ if TYPE_CHECKING:
 
 FONTDIR = os.path.join(os.path.dirname(__file__), "font")  # noqa: PTH120, PTH118
 AVAILABLE_FONTS = [f[: -len(".ttf")] for f in os.listdir(FONTDIR) if f.endswith(".ttf")]  # noqa: PTH208
+
+_BOLD = "DejaVu-Sans-Condensed-Bold"
+# bitmap fonts of the Boom, each with the font for the characters it does not have
+BOOM_LINE_ONE_FONT = ("adobe-75dpi/helvR10", "DejaVu-Sans")
+# the first one that shows the whole text is used
+BOOM_LINE_TWO_FONTS = (
+    ("adobe-75dpi/helvB14", _BOLD),
+    ("adobe-75dpi/helvB12", _BOLD),
+    ("adobe-75dpi/helvB10", _BOLD),
+    ("adobe-75dpi/helvR10", "DejaVu-Sans"),
+    ("adobe-75dpi/helvR08", "DejaVu-Sans-Condensed"),
+)
+BOOM_FULLSCREEN_FONT = ("adobe-75dpi/helvB24", _BOLD)
 
 # ruff: noqa: FBT001,FBT002
 
@@ -141,28 +155,45 @@ class SlimProtoDisplay:
         # process line 1
         if self.last_line_one != line_one:
             self.last_line_one = line_one
-            font = self.fonts["DejaVu-Sans"]
-            im = font.render(line_one, 11, self.width, 14)
-            self.image.paste(im, (0, 0))
+            self.image.paste(self._render_line_one(line_one), (0, 0))
         # process line 2
         if self.last_line_two != line_two:
             self.last_line_two = line_two
-            font = self.fonts["DejaVu-Sans-Condensed-Bold"]
-            if len(line_two) > self.width / 8:
-                font_size = 12
-            elif len(line_two) > self.width / 4:
-                font_size = 14
-            else:
-                font_size = 16
-            im = font.render(line_two, font_size, self.width, 18)
-            self.image.paste(im, (0, 14))
+            self.image.paste(self._render_line_two(line_two), (0, 14))
         # process fullscreen message/text
         if self.last_fullscreen_line != fullscreen:
             self.last_fullscreen_line = fullscreen
-            font = self.fonts["DejaVu-Sans-Condensed-Bold"]
-            im = font.render(fullscreen, 22, self.width, 32)
-            self.image.paste(im, (0, 0))
+            self.image.paste(self._render_fullscreen(fullscreen), (0, 0))
         await self._render_display()
+
+    def _render_line_one(self, text: str) -> Image.Image:
+        """Return the image of the first line."""
+        if self.player.device_type == "boom":
+            return get_bitmap_font(*BOOM_LINE_ONE_FONT).render(text, self.width, 14, 11)
+        return self.fonts["DejaVu-Sans"].render(text, 11, self.width, 14)
+
+    def _render_line_two(self, text: str) -> Image.Image:
+        """Return the image of the second line."""
+        if self.player.device_type == "boom":
+            for font in BOOM_LINE_TWO_FONTS:
+                bitmap_font = get_bitmap_font(*font)
+                if bitmap_font.length(text) <= self.width:
+                    break
+            return bitmap_font.render(text, self.width, 18, 14)
+        if len(text) > self.width / 8:
+            font_size = 12
+        elif len(text) > self.width / 4:
+            font_size = 14
+        else:
+            font_size = 16
+        return self.fonts[_BOLD].render(text, font_size, self.width, 18)
+
+    def _render_fullscreen(self, text: str) -> Image.Image:
+        """Return the image of a text that uses the whole display."""
+        if self.player.device_type == "boom":
+            font = get_bitmap_font(*BOOM_FULLSCREEN_FONT)
+            return font.render(text, self.width, 32, 25)
+        return self.fonts[_BOLD].render(text, 22, self.width, 32)
 
     async def _render_display(
         self,
