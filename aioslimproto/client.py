@@ -44,6 +44,7 @@ from .display import SlimProtoDisplay
 from .errors import UnsupportedContentType
 from .models import (
     BOOM_BUTTON_CODES,
+    BOOM_VOLUME_KEY_STEPS,
     CODEC_MAPPING,
     DEVICE_TYPE,
     DEVICE_TYPE_CODECS,
@@ -175,6 +176,7 @@ class SlimClient:
         self._reader_task = create_task(self._socket_reader())
         self._heartbeat_task: asyncio.Task | None = None
         self._presets: list[Preset] = []
+        self._last_button: int | None = None
         # --- LMS-compatible sync state -----------------------------------
         # mapping between the player's 1kHz jiffies clock and server time
         self._jiffies_epoch: float | None = None
@@ -650,16 +652,16 @@ class SlimClient:
         self.signal_update()
         await self._render_display("show_volume")
 
-    async def volume_up(self) -> None:
-        """Send volume up command to player."""
-        self.volume_control.increment()
+    async def volume_up(self, steps: int = 1) -> None:
+        """Send volume up command to player, for a number of steps."""
+        self.volume_control.increment(steps)
         await self._send_gain()
         self.signal_update()
         await self._render_display("show_volume")
 
-    async def volume_down(self) -> None:
-        """Send volume down command to player."""
-        self.volume_control.decrement()
+    async def volume_down(self, steps: int = 1) -> None:
+        """Send volume down command to player, for a number of steps."""
+        self.volume_control.decrement(steps)
         await self._send_gain()
         self.signal_update()
         await self._render_display("show_volume")
@@ -1161,6 +1163,9 @@ class SlimClient:
             button,
             button,
         )
+        # a key that is held repeats the code of its press until it is released
+        is_repeat = button == self._last_button
+        self._last_button = button
         is_boom = self._device_type == "boom"
         if is_boom:
             button = BOOM_BUTTON_CODES.get(button, button)
@@ -1172,11 +1177,16 @@ class SlimClient:
             play=button == ButtonCode.PLAY
         ):
             return
+        if is_boom and button in (ButtonCode.VOLUME_UP, ButtonCode.VOLUME_DOWN):
+            # single steps while held, or the volume would race to its limit
+            steps = 1 if is_repeat else BOOM_VOLUME_KEY_STEPS
+            if button == ButtonCode.VOLUME_UP:
+                asyncio.create_task(self.volume_up(steps))
+            else:
+                asyncio.create_task(self.volume_down(steps))
+            return
         if button == ButtonCode.VOLUME_DOWN:
             asyncio.create_task(self.volume_down())
-            return
-        if is_boom and button == ButtonCode.VOLUME_UP:
-            asyncio.create_task(self.volume_up())
             return
         if is_boom and button in (ButtonCode.KNOB_LEFT, ButtonCode.KNOB_RIGHT):
             # one code per tick; like LMS, the knob does nothing while powered off

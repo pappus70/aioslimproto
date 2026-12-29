@@ -265,6 +265,9 @@ BOOM_BUTTON_CODES: dict[int, ButtonCode] = {
     0x20028: ButtonCode.PRESET_6,
 }
 
+# Volume steps of one press of a volume key on the Boom; its knob takes one per tick.
+BOOM_VOLUME_KEY_STEPS = 5
+
 
 PCM_SAMPLE_SIZE = {
     # The protocol uses: sample_size_bytes = char_value - '0' + 1

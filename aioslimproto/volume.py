@@ -143,14 +143,14 @@ class SlimProtoVolume:
         self.step_point = step_point
         self.step_fraction = step_fraction
 
-    def increment(self) -> None:
-        """Increment the volume."""
-        self.volume += self.step
+    def increment(self, steps: int = 1) -> None:
+        """Increment the volume by a number of steps."""
+        self.volume += self.step * steps
         self.volume = min(self.volume, self.maximum)
 
-    def decrement(self) -> None:
-        """Decrement the volume."""
-        self.volume -= self.step
+    def decrement(self, steps: int = 1) -> None:
+        """Decrement the volume by a number of steps."""
+        self.volume -= self.step * steps
         self.volume = max(self.volume, self.minimum)
 
     def old_gain(self) -> int:

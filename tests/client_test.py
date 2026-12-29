@@ -449,7 +449,7 @@ class TestBoomButtons:
         assert code not in list(ButtonCode)
 
     @pytest.mark.asyncio
-    @pytest.mark.parametrize(("code", "volume"), [(0x10019, 51), (0x1001A, 49)])
+    @pytest.mark.parametrize(("code", "volume"), [(0x10019, 55), (0x1001A, 45)])
     async def test_volume_key_changes_the_volume_once(
         self, client: SlimClient, code: int, volume: int
     ) -> None:
@@ -460,6 +460,48 @@ class TestBoomButtons:
 
         await self._press(client, "boom", code + 0x10000)
         assert client.volume_level == volume
+
+    @pytest.mark.asyncio
+    @pytest.mark.parametrize(
+        ("code", "volumes"), [(0x10019, (55, 58, 63)), (0x1001A, (45, 42, 37))]
+    )
+    async def test_held_volume_key_goes_on_in_single_steps(
+        self, client: SlimClient, code: int, volumes: tuple[int, int, int]
+    ) -> None:
+        """A held key repeats its code; a new press after the release is a full one."""
+        await self._press(client, "boom", code)
+        assert client.volume_level == volumes[0]
+
+        for _ in range(3):
+            await self._press(client, "boom", code)
+        assert client.volume_level == volumes[1]
+
+        await self._press(client, "boom", code + 0x10000)
+        await self._press(client, "boom", code)
+        assert client.volume_level == volumes[2]
+
+    @pytest.mark.asyncio
+    @pytest.mark.parametrize(
+        ("code", "start", "limit"), [(0x10019, 98, 100), (0x1001A, 3, 0)]
+    )
+    async def test_volume_key_stops_at_the_limit(
+        self, client: SlimClient, code: int, start: int, limit: int
+    ) -> None:
+        """A press closer to the limit than its steps ends at the limit."""
+        client.volume_control.volume = start
+
+        await self._press(client, "boom", code)
+
+        assert client.volume_level == limit
+
+    @pytest.mark.asyncio
+    async def test_volume_down_button_of_other_players_is_one_step(
+        self, client: SlimClient
+    ) -> None:
+        """Only the Boom's volume keys take larger steps."""
+        await self._press(client, "squeezebox2", ButtonCode.VOLUME_DOWN)
+
+        assert client.volume_level == 49
 
     @pytest.mark.asyncio
     @pytest.mark.parametrize(
