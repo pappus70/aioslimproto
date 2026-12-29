@@ -48,6 +48,7 @@ from .models import (
     CODEC_MAPPING,
     DEVICE_TYPE,
     DEVICE_TYPE_CODECS,
+    DEVICE_TYPE_DISPLAY_WIDTH,
     DEVICE_TYPE_MAX_SAMPLE_RATE,
     FORMAT_BYTE,
     PCM_SAMPLE_RATE,
@@ -1110,6 +1111,8 @@ class SlimClient:
         # tune the sync deadband per device class (software 30ms, SB2 hardware 10ms)
         self.min_sync_adjust = min_sync_adjust_for(self._device_type)
         self._capabilities = parse_capabilities(data)
+        if display_width := DEVICE_TYPE_DISPLAY_WIDTH.get(self._device_type):
+            self.display_control = SlimProtoDisplay(self, width=display_width)
         self.logger.debug("Player connected: %s", self.player_id)
         if self._initial_volume and (
             (volume := await self._initial_volume(self._player_id)) is not None

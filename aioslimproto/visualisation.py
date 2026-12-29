@@ -137,6 +137,29 @@ class SpectrumAnalyser:
         return header + basic + left + right
 
 
+class SpectrumAnalyserBoom(SpectrumAnalyser):
+    """
+    SpectrumAnalyser visualisation laid out for the 160 pixels wide Boom display.
+
+    The default layout gives each channel 160 pixels, which puts the right channel
+    outside of this display. The values are those of Slim::Display::Boom in LMS.
+    """
+
+    def __init__(self) -> None:
+        """Init."""
+        channel = self.SpectrumChannel
+        super().__init__(
+            left=channel(position=0, width=80, bar_width=3, cap_grey=1),
+            right=channel(
+                position=81,
+                width=80,
+                orientation=channel.Orientation.rtl,
+                bar_width=3,
+                cap_grey=1,
+            ),
+        )
+
+
 class VUMeter:
     """Representation of a VUMeter visualisation."""
 

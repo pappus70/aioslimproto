@@ -20,6 +20,7 @@ from .models import VisualisationType
 from .visualisation import (
     NoVisualisation,
     SpectrumAnalyser,
+    SpectrumAnalyserBoom,
     SpectrumAnalyserESP32,
     VUMeter,
     VUMeterESP32,
@@ -208,6 +209,11 @@ class SlimProtoDisplay:
                 self.visualisation_type == VisualisationType.VU_METER_DIGITAL and esp32
             ):
                 data = VUMeterESP32(VUMeter.Style.digital, self.width).pack()
+            elif (
+                self.visualisation_type == VisualisationType.SPECTRUM_ANALYZER
+                and self.player.device_type == "boom"
+            ):
+                data = SpectrumAnalyserBoom().pack()
             elif self.visualisation_type == VisualisationType.SPECTRUM_ANALYZER:
                 data = SpectrumAnalyser().pack()
             elif self.visualisation_type == VisualisationType.VU_METER_ANALOG:
