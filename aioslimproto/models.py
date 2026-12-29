@@ -142,6 +142,12 @@ DEVICE_TYPE_MAX_SAMPLE_RATE: dict[str, int] = {
     "boom": 48000,
 }
 
+# Display width in pixels of the player types that do not report it, as LMS hardcodes
+# it: vfdmodel() of Slim::Display::Boom.
+DEVICE_TYPE_DISPLAY_WIDTH: dict[str, int] = {
+    "boom": 160,
+}
+
 
 def min_sync_adjust_for(device_type: str) -> int:
     """
