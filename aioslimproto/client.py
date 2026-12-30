@@ -264,8 +264,9 @@ class SlimClient:
         Open a menu on the display, or replace the one that is open.
 
         One entry is shown at a time. The knob goes through the entries, a press of the
-        knob or the play key selects the shown one, which closes the menu and emits a
-        ``PLAYER_MENU_SELECT`` event with its id, and the back key closes the menu.
+        knob, the play key or the add key selects the shown one, which closes the menu
+        and emits a ``PLAYER_MENU_SELECT`` event with its id and the button of the key.
+        The back key closes the menu.
         Does nothing without entries or while the display is disabled.
 
         :param items: The entries of the menu.
@@ -327,11 +328,15 @@ class SlimClient:
             self._restart_menu_timer()
             asyncio.create_task(self._render_display())
             return True
-        if button in (ButtonCode.OK, ButtonCode.PLAY):
+        if button in (ButtonCode.OK, ButtonCode.PLAY, ButtonCode.ADD):
             selected = self._menu_items[self._menu_index]
             self._drop_menu()
             asyncio.create_task(self._restore_display())
-            self.callback(self, EventType.PLAYER_MENU_SELECT, {"id": selected.id})
+            self.callback(
+                self,
+                EventType.PLAYER_MENU_SELECT,
+                {"id": selected.id, "button": ButtonCode(button)},
+            )
             return True
         closes = button in MENU_CLOSING_BUTTONS
         if closes or button == ButtonCode.BACK:
