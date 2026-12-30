@@ -137,7 +137,7 @@ async def test_the_menu_opens_at_the_selected_entry(
     assert _shown(client) == shown
 
 
-@pytest.mark.parametrize("key", [ButtonCode.OK, ButtonCode.PLAY])
+@pytest.mark.parametrize("key", [ButtonCode.OK, ButtonCode.PLAY, ButtonCode.ADD])
 async def test_a_key_selects_the_shown_entry_once(
     client: SlimClient, key: ButtonCode
 ) -> None:
@@ -151,8 +151,14 @@ async def test_a_key_selects_the_shown_entry_once(
     await _press(client, key)
 
     assert not client.menu_open
-    assert _selected(client) == ["b"]
+    assert _events(client, EventType.PLAYER_MENU_SELECT) == [{"id": "b", "button": key}]
     assert _forwarded(client) == []
+
+
+async def test_the_add_key_goes_to_the_host_without_a_menu(client: SlimClient) -> None:
+    """The host can open a menu with it."""
+    await _press(client, ButtonCode.ADD)
+    assert _forwarded(client) == [ButtonCode.ADD]
 
 
 async def test_back_closes_the_menu(client: SlimClient) -> None:
