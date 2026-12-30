@@ -67,7 +67,10 @@ KwargsType = dict[str, SlimCLIScalar]
 """Known as tagged parameters in CLI docs."""
 
 SlimCLICommandResponse = (
-    None | SlimCLIScalar | list[SlimCLIScalar | dict[str, SlimCLIScalar]]
+    None
+    | SlimCLIScalar
+    | list[SlimCLIScalar | dict[str, SlimCLIScalar]]
+    | dict[str, Any]
 )
 """
 Command handlers can return this value, and `aioslimproto` will take care of serialization.
@@ -75,6 +78,7 @@ Command handlers can return this value, and `aioslimproto` will take care of ser
 - None: command handled but no response, the CLI will echo the request back to the client.
 - list of scalars of the same length as the number of `?` in the query: the `?` will be replaced.
 - otherwise, the list is just appended to the request; dicts represent ordered blocks of output.
+- dict: the result as it is, such as the ``item_loop`` of a menu for a JSON client.
 """
 
 
@@ -1377,12 +1381,13 @@ class SlimProtoCLI:
         self,
         player_id: str,
         offset: int = 0,
-        limit: int = 10,
+        limit: int = 100,
         **kwargs,
     ) -> dict[str, Any]:
         """Handle menu request from CLI."""
         menu_items = []
         if player := self.server.get_player(player_id):
+            menu_items.extend(player.home_menu_items)
             for index, preset in enumerate(player.presets):
                 preset_id = f"preset_{index + 1}"
                 menu_items.append(

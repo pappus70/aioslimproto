@@ -179,6 +179,7 @@ class SlimClient:
         self._reader_task = create_task(self._socket_reader())
         self._heartbeat_task: asyncio.Task | None = None
         self._presets: list[Preset] = []
+        self._home_menu_items: list[dict[str, Any]] = []
         self._last_button: int | None = None
         # pass the play key of the player on even if it is paused, for an application
         # that decides itself what the key does; the remote is not affected
@@ -621,6 +622,23 @@ class SlimClient:
     def presets(self, presets: list[Preset]) -> None:
         """Get/set the player presets."""
         self._presets = presets[:9]
+        self.callback(self, EventType.PLAYER_PRESETS_UPDATED)
+
+    @property
+    def home_menu_items(self) -> list[dict[str, Any]]:
+        """
+        Get/set entries for the home menu of a player that draws its own menus.
+
+        They are passed on as they are, in the format of the ``menu`` command of LMS.
+        The application answers their commands in its CLI command handler.
+        """
+        return self._home_menu_items
+
+    @home_menu_items.setter
+    def home_menu_items(self, items: list[dict[str, Any]]) -> None:
+        """Get/set entries for the home menu of a player that draws its own menus."""
+        self._home_menu_items = list(items)
+        # the presets are part of the same menu
         self.callback(self, EventType.PLAYER_PRESETS_UPDATED)
 
     async def stop(self) -> None:
