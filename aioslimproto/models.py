@@ -25,6 +25,7 @@ class EventType(Enum):
     PLAYER_CLI_EVENT = "player_cli_event"
     PLAYER_BTN_EVENT = "player_btn_event"
     PLAYER_PRESETS_UPDATED = "player_presets_updated"
+    PLAYER_MENU_SELECT = "player_menu_select"
 
 
 @dataclass
@@ -271,6 +272,22 @@ BOOM_BUTTON_CODES: dict[int, ButtonCode] = {
     0x20028: ButtonCode.PRESET_6,
 }
 
+# Keys that close an open menu and then do what they always do.
+MENU_CLOSING_BUTTONS: frozenset[int] = frozenset(
+    {
+        ButtonCode.POWER,
+        ButtonCode.PAUSE,
+        ButtonCode.FORWARD,
+        ButtonCode.REWIND,
+        ButtonCode.PRESET_1,
+        ButtonCode.PRESET_2,
+        ButtonCode.PRESET_3,
+        ButtonCode.PRESET_4,
+        ButtonCode.PRESET_5,
+        ButtonCode.PRESET_6,
+    }
+)
+
 # Volume steps of one press of a volume key on the Boom; its knob takes one per tick.
 BOOM_VOLUME_KEY_STEPS = 5
 
@@ -389,6 +406,21 @@ class Preset:
     uri: str  # may be url or uri
     text: str
     icon: str
+
+
+@dataclass(frozen=True, slots=True)
+class MenuItem:
+    """
+    An entry of a menu on the display, see :meth:`SlimClient.show_menu`.
+
+    :param id: Identifies the entry in the event that reports its selection.
+    :param title: The first line of the display while the entry is shown.
+    :param text: The second, larger line: the entry itself.
+    """
+
+    id: str
+    title: str
+    text: str
 
 
 class CommandMessage(TypedDict):

@@ -51,6 +51,7 @@ from .models import (
     DEVICE_TYPE_DISPLAY_WIDTH,
     DEVICE_TYPE_MAX_SAMPLE_RATE,
     FORMAT_BYTE,
+    MENU_CLOSING_BUTTONS,
     PCM_SAMPLE_RATE,
     PCM_SAMPLE_SIZE,
     SQUEEZEPLAY_VOLUME_PLAYER_TYPES,
@@ -58,6 +59,7 @@ from .models import (
     EventType,
     MediaDetails,
     MediaMetadata,
+    MenuItem,
     PlayerState,
     PlayerStatus,
     Preset,
@@ -75,7 +77,7 @@ from .volume import SlimProtoVolume
 class SlimClient:
     """SLIMProto socket client."""
 
-    def __init__(
+    def __init__(  # noqa: PLR0915
         self,
         reader: StreamReader,
         writer: StreamWriter,
@@ -178,6 +180,16 @@ class SlimClient:
         self._heartbeat_task: asyncio.Task | None = None
         self._presets: list[Preset] = []
         self._last_button: int | None = None
+        # pass the play key of the player on even if it is paused, for an application
+        # that decides itself what the key does; the remote is not affected
+        self.forward_play_key: bool = False
+        # the menu on the display, empty while none is open
+        self._menu_items: list[MenuItem] = []
+        self._menu_index: int = 0
+        self._menu_timeout: float = 0
+        self._menu_timer: asyncio.TimerHandle | None = None
+        # whether the player shows the visualization, apart from an open menu hiding it
+        self._visualization_active: bool = False
         # --- LMS-compatible sync state -----------------------------------
         # mapping between the player's 1kHz jiffies clock and server time
         self._jiffies_epoch: float | None = None
@@ -195,6 +207,7 @@ class SlimClient:
         if not self._connected:
             return  # Already disconnected
         self._connected = False
+        self._drop_menu()
         if self._reader_task and not self._reader_task.done():
             self._reader_task.cancel()
         if self._heartbeat_task and not self._heartbeat_task.done():
@@ -232,9 +245,100 @@ class SlimClient:
             self.display_control.width = width
         if visualisation is not None:
             self.display_control.visualisation_type = visualisation
+        if disabled:
+            # its keys must not work while it can not be seen
+            await self.close_menu()
         if disabled is not None:
             self.display_control.disabled = disabled
         await self._render_display()
+
+    @property
+    def menu_open(self) -> bool:
+        """Return whether a menu is open on the display."""
+        return bool(self._menu_items)
+
+    async def show_menu(
+        self, items: list[MenuItem], selected: int = 0, close_after: float = 10
+    ) -> None:
+        """
+        Open a menu on the display, or replace the one that is open.
+
+        One entry is shown at a time. The knob goes through the entries, a press of the
+        knob or the play key selects the shown one, which closes the menu and emits a
+        ``PLAYER_MENU_SELECT`` event with its id, and the back key closes the menu.
+        Does nothing without entries or while the display is disabled.
+
+        :param items: The entries of the menu.
+        :param selected: The index of the entry that is shown first.
+        :param close_after: Seconds without a key press after which the menu closes.
+        """
+        if not items or self.display_control.disabled:
+            return
+        self._menu_items = list(items)
+        self._menu_index = min(max(selected, 0), len(items) - 1)
+        self._menu_timeout = close_after
+        self._restart_menu_timer()
+        # it would be drawn over the text
+        await self.display_control.set_visualization(False)
+        await self._render_display()
+
+    async def close_menu(self) -> None:
+        """Close the menu without a selection, if one is open."""
+        if not self.menu_open:
+            return
+        self._drop_menu()
+        await self._restore_display()
+
+    def _drop_menu(self) -> None:
+        """Forget the menu and its timer, without an update of the display."""
+        self._menu_items = []
+        if self._menu_timer:
+            self._menu_timer.cancel()
+            self._menu_timer = None
+
+    async def _restore_display(self) -> None:
+        """Show what the display had without the menu."""
+        if self._visualization_active and not self.menu_open:
+            await self.display_control.set_visualization(True)
+        await self._render_display()
+
+    def _restart_menu_timer(self) -> None:
+        """Let the time without a key press start over."""
+        if self._menu_timer:
+            self._menu_timer.cancel()
+        self._menu_timer = asyncio.get_running_loop().call_later(
+            self._menu_timeout, lambda: asyncio.create_task(self.close_menu())
+        )
+
+    def _process_menu_button(self, button: int) -> bool:
+        """
+        Handle a key of the player while a menu is open.
+
+        :param button: The code of the key.
+        :return: Whether the key is dealt with, else it does what it always does.
+        """
+        if button in (ButtonCode.VOLUME_UP, ButtonCode.VOLUME_DOWN):
+            self._restart_menu_timer()
+            return False
+        if button in (ButtonCode.KNOB_LEFT, ButtonCode.KNOB_RIGHT):
+            step = 1 if button == ButtonCode.KNOB_RIGHT else -1
+            last = len(self._menu_items) - 1
+            self._menu_index = min(max(self._menu_index + step, 0), last)
+            self._restart_menu_timer()
+            asyncio.create_task(self._render_display())
+            return True
+        if button in (ButtonCode.OK, ButtonCode.PLAY):
+            selected = self._menu_items[self._menu_index]
+            self._drop_menu()
+            asyncio.create_task(self._restore_display())
+            self.callback(self, EventType.PLAYER_MENU_SELECT, {"id": selected.id})
+            return True
+        closes = button in MENU_CLOSING_BUTTONS
+        if closes or button == ButtonCode.BACK:
+            self._drop_menu()
+            asyncio.create_task(self._restore_display())
+        # all other codes do nothing, such as the press that precedes each release
+        return not closes
 
     @property
     def connected(self) -> bool:
@@ -968,15 +1072,19 @@ class SlimClient:
 
     async def _render_display(self, action: str | None = None) -> None:
         """Set display based on the current state."""
+        if action in ("playback_start", "playback_stop"):
+            self._visualization_active = action == "playback_start"
         if self.display_control.disabled:
             return
-        # set display brightness based on power state
-        await self.display_control.set_brightness(4 if self.powered else 1)
+        # set display brightness based on power state, a menu has to be readable
+        await self.display_control.set_brightness(
+            4 if self.powered or self.menu_open else 1
+        )
 
-        # set the visualization on playback start/stop
-        if action == "playback_start":
+        # set the visualization on playback start/stop, an open menu keeps it off
+        if action == "playback_start" and not self.menu_open:
             await self.display_control.set_visualization(True)
-        elif action == "playback_stop":
+        elif action == "playback_stop" and not self.menu_open:
             # clear screen entirely on playback stop
             await self.display_control.clear()
             await self.display_control.set_visualization(False)
@@ -985,6 +1093,12 @@ class SlimClient:
         if action == "show_volume":
             volume_str = f"VOLUME {self.volume_level}"
             await self.display_control.set_lines(fullscreen=volume_str)
+        elif self.menu_open:
+            item = self._menu_items[self._menu_index]
+            title = item.title
+            if (count := len(self._menu_items)) > 1:
+                title += f"  {self._menu_index + 1}/{count}"
+            await self.display_control.set_lines(title, item.text)
         # temporary paused state display
         elif self.state == PlayerState.PAUSED:
             await self.display_control.set_lines(fullscreen="PAUSED")
@@ -1058,6 +1172,7 @@ class SlimClient:
                 break
         # EOF reached: socket is disconnected
         self._connected = False
+        self._drop_menu()
         self.logger.debug(
             "Socket disconnected: %s",
             self._writer.get_extra_info("peername"),
@@ -1172,13 +1287,18 @@ class SlimClient:
         is_boom = self._device_type == "boom"
         if is_boom:
             button = BOOM_BUTTON_CODES.get(button, button)
+        if self.menu_open and self._process_menu_button(button):
+            return
         # handle common buttons
         if button == ButtonCode.POWER:
             asyncio.create_task(self.toggle_power())
             return
-        if button in (ButtonCode.PLAY, ButtonCode.PAUSE) and self._handle_transport_key(
-            play=button == ButtonCode.PLAY
-        ):
+        if button == ButtonCode.PLAY and self.forward_play_key:
+            pass  # forwarded below
+        elif button in (
+            ButtonCode.PLAY,
+            ButtonCode.PAUSE,
+        ) and self._handle_transport_key(play=button == ButtonCode.PLAY):
             return
         if is_boom and button in (ButtonCode.VOLUME_UP, ButtonCode.VOLUME_DOWN):
             # single steps while held, or the volume would race to its limit
@@ -1238,6 +1358,13 @@ class SlimClient:
         # [4]   the IR code, up to 32 bits
         timestamp, code = struct.unpack("!LxxL", data)
         self.logger.debug("IR received - position: %s - code: %s", timestamp, code)
+        # the remote does not operate a menu, but what it does must be visible
+        if self.menu_open and code in (
+            RemoteCode.POWER,
+            RemoteCode.PLAY,
+            RemoteCode.PAUSE,
+        ):
+            asyncio.create_task(self.close_menu())
         # handle common buttons
         if code == RemoteCode.POWER:
             asyncio.create_task(self.toggle_power())
